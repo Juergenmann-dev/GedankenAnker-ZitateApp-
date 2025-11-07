@@ -1,22 +1,7 @@
 import SwiftUI
 
 struct AuthorsView: View {
-    @State private var authors: [String] = [
-        "Albert Einstein",
-        "Mark Twain",
-        "Johann Wolfgang von Goethe",
-        "Friedrich Nietzsche",
-        "Helen Keller",
-        "Mahatma Gandhi",
-        "Maya Angelou",
-        "Oscar Wilde",
-        "Confucius",
-        "Ralph Waldo Emerson",
-        "Rumi",
-        "William Shakespeare",
-        "Mother Teresa",
-        "Nelson Mandela"
-    ]
+    @State private var authors: [String] = []
     
     var body: some View {
         NavigationView {
@@ -24,20 +9,56 @@ struct AuthorsView: View {
                 Color.white
                     .ignoresSafeArea()
                 
-                List {
-                    ForEach(authors, id: \.self) { author in
-                        NavigationLink(destination: AuthorQuotesView(authorName: author)) {
-                            Text(author)
-                                .font(.system(size: 16, weight: .regular, design: .rounded))
-                                .foregroundColor(.primary)
+                if authors.isEmpty {
+                    VStack {
+                        Text("Lade Autor:innen...")
+                            .foregroundColor(.secondary)
+                    }
+                } else {
+                    List {
+                        ForEach(authors, id: \.self) { author in
+                            NavigationLink(destination: AuthorQuotesView(authorName: author)) {
+                                Text(author)
+                                    .font(.system(size: 16, weight: .regular, design: .rounded))
+                                    .foregroundColor(.primary)
+                            }
                         }
                     }
+                    .listStyle(.plain)
                 }
-                .listStyle(.plain)
             }
             .navigationTitle("Autor:innen")
             .navigationBarTitleDisplayMode(.large)
+            .onAppear {
+                fetchAuthors()
+            }
         }
+    }
+    
+    func fetchAuthors() {
+        Task {
+            do {
+                let loadedAuthors = try await getAuthorsFromAPI()
+                print("Geladene Autor:innen: \(loadedAuthors)")
+                await MainActor.run {
+                    self.authors = loadedAuthors
+                }
+            } catch {
+                print("Fehler beim Laden der Autor:innen: \(error)")
+                print("Fehler-Details: \(error.localizedDescription)")
+            }
+        }
+    }
+    
+    func getAuthorsFromAPI() async throws -> [String] {
+        guard let url = URL(string: "https://api.syntax-institut.de/authors") else {
+            throw URLError(.badURL)
+        }
+        
+        let (data, _) = try await URLSession.shared.data(from: url)
+        let result = try JSONDecoder().decode([String].self, from: data)
+        
+        return result
     }
 }
 
@@ -52,7 +73,7 @@ struct AuthorQuotesView: View {
             
             if quotes.isEmpty {
                 VStack {
-                    Text("Noch keine Zitate geladen")
+                    Text("Lade Zitate...")
                         .foregroundColor(.secondary)
                 }
             } else {
@@ -64,7 +85,7 @@ struct AuthorQuotesView: View {
                                     .font(.system(size: 16, weight: .regular, design: .rounded))
                                     .foregroundColor(.primary)
                                 
-                                Text(authorName)
+                                Text("— \(authorName)")
                                     .font(.system(size: 14, weight: .regular, design: .rounded))
                                     .foregroundColor(.secondary)
                             }
@@ -84,6 +105,36 @@ struct AuthorQuotesView: View {
         }
         .navigationTitle(authorName)
         .navigationBarTitleDisplayMode(.large)
+        .onAppear {
+            fetchQuotesForAuthor()
+        }
+    }
+    
+    func fetchQuotesForAuthor() {
+        Task {
+            do {
+                let loadedQuotes = try await getQuotesForAuthor()
+                print("Geladene Zitate für \(authorName): \(loadedQuotes)")
+                await MainActor.run {
+                    self.quotes = loadedQuotes
+                }
+            } catch {
+                print("Fehler beim Laden der Zitate: \(error)")
+                print("Fehler-Details: \(error.localizedDescription)")
+            }
+        }
+    }
+    
+    func getQuotesForAuthor() async throws -> [Quote] {
+        guard let encodedAuthor = authorName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://api.syntax-institut.de/quotes?author=\(encodedAuthor)") else {
+            throw URLError(.badURL)
+        }
+        
+        let (data, _) = try await URLSession.shared.data(from: url)
+        let result = try JSONDecoder().decode([Quote].self, from: data)
+        
+        return result
     }
 }
 
